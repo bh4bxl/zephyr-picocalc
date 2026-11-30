@@ -1,0 +1,37 @@
+/*
+ * Copyright (c) 2026 BH4BXL
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <zephyr/dt-bindings/pwm/pwm.h>
+#include <zephyr/dt-bindings/dma/rpi-pico-dma-rp2350.h>
+
+/ {
+    speakers: speakers {
+        compatible = "picocalc,pwm-speakers";
+        /* GP26 and GP27 are slice 5 outputs A and B and share the same period. */
+        pwms = <&pwm 10 PWM_NSEC(20833) PWM_POLARITY_NORMAL>,
+               <&pwm 11 PWM_NSEC(20833) PWM_POLARITY_NORMAL>;
+        pwm-names = "left", "right";
+        dmas = <&dma 11 RPI_PICO_DMA_SLOT_PWM_WRAP5 0>;
+    };
+};
+
+&pinctrl {
+    pwm_audio_default: pwm_audio_default {
+        group1 {
+            pinmux = <PWM_5A_P26>, <PWM_5B_P27>;
+        };
+    };
+};
+
+&pwm {
+    status = "okay";
+    pinctrl-0 = <&pwm_audio_default>;
+    pinctrl-names = "default";
+    divider-int-5 = <1>;
+};
+
+&dma {
+    status = "okay";
+};

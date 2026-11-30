@@ -1,0 +1,5 @@
+name: picocalc_psram
+build:
+  cmake: .
+  settings:
+    dts_root: .

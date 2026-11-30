@@ -1,0 +1,7 @@
+# PicoCalc BC and DC port
+
+This directory embeds both interpreters from [Gavin Howard's bc and dc 7.0.3](https://github.com/gavinhoward/bc/releases/tag/7.0.3). The shared upstream sources and license notices are in `upstream/`. `upstream/gen/lib.c` was generated from the included `lib.bc` using upstream's build rules. PicoCalc-specific changes to those sources are selected by `BC_PICOCALC`.
+
+`bc_worksheet_eval()` accepts complete commands on the UI thread and returns output or diagnostics in a caller-provided buffer. BC starts with the standard math library and `scale=20`. DC starts with an empty stack and `0 k` precision. Both retain their own calculator state between submissions. BC's `quit` and DC's `q` at the top level reset their respective sessions. A fatal allocation error releases that session's allocations when its next submission starts.
+
+The port uses the calculator worksheet for input and output. It omits file and terminal I/O, including BC's `read()` and DC's `?`, as well as localization and upstream's optional extra-math extensions. BC uses a 96 KiB heap and DC uses a 64 KiB heap at the same SRAM address. Switching worksheets saves the live heap to PSRAM and restores the other heap at that address. PSRAM is required to switch away from a live session. A submission can execute up to 100,000 bytecode instructions, the scale limit is 1,024, and worksheet output is truncated after 1,023 bytes.

@@ -1,0 +1,11 @@
+# Zephyr build directories
+/build/
+/build_*/
+/build-*/
+/pico-calc/build/
+/pico-calc/build_*/
+/pico-calc/build-*/
+
+# Generated editor and tool data
+/.cache/
+compile_commands.json

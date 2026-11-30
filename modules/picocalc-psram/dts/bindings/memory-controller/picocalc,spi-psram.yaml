@@ -1,0 +1,36 @@
+# Copyright (c) 2026 BH4BXL
+# SPDX-License-Identifier: MIT
+
+description: PicoCalc byte-addressable PSRAM connected to RP2 PIO with SPI and Quad SPI support
+compatible: "picocalc,spi-psram"
+include: base.yaml
+properties:
+  cs-pin:
+    type: int
+    required: true
+    description: Active-low chip select GPIO, immediately preceding the clock GPIO
+  clock-pin:
+    type: int
+    required: true
+  mosi-pin:
+    type: int
+    required: true
+  miso-pin:
+    type: int
+    required: true
+  sio2-pin:
+    type: int
+    description: Quad data line 2, immediately following MISO
+  sio3-pin:
+    type: int
+    description: Quad data line 3, immediately following SIO2
+  dmas:
+    type: phandle-array
+    description: Dedicated transmit and receive DMA channels
+  dma-names:
+    type: string-array
+    description: DMA channel names, tx and rx
+  size-bytes:
+    type: int
+    required: true
+    description: Addressable capacity in bytes

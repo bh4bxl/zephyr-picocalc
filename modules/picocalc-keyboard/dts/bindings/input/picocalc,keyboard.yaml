@@ -1,0 +1,8 @@
+# Copyright (c) 2026 BH4BXL
+# SPDX-License-Identifier: MIT
+
+description: PicoCalc I2C keyboard controller
+
+compatible: "picocalc,keyboard"
+
+include: i2c-device.yaml

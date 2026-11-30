@@ -1,0 +1,24 @@
+/*
+ * Copyright (c) 2026 BH4BXL
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <zephyr/dt-bindings/dma/rpi-pico-dma-rp2350.h>
+
+&pio1 {
+    status = "okay";
+
+    psram: psram {
+        compatible = "picocalc,spi-psram";
+        cs-pin = <20>;
+        clock-pin = <21>;
+        mosi-pin = <2>;
+        miso-pin = <3>;
+        sio2-pin = <4>;
+        sio3-pin = <5>;
+        dmas = <&dma 4 RPI_PICO_DMA_SLOT_PIO1_TX0 0>,
+               <&dma 5 RPI_PICO_DMA_SLOT_PIO1_RX0 0>;
+        dma-names = "tx", "rx";
+        size-bytes = <0x800000>;
+    };
+};

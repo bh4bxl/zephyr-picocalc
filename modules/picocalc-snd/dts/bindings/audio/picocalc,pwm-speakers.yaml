@@ -1,0 +1,20 @@
+# Copyright (c) 2026 BH4BXL
+# SPDX-License-Identifier: MIT
+
+description: PicoCalc stereo speaker outputs driven by PWM
+
+compatible: "picocalc,pwm-speakers"
+
+include: base.yaml
+
+properties:
+  pwms:
+    required: true
+    type: phandle-array
+  pwm-names:
+    required: true
+    type: string-array
+    description: Names of the left and right PWM channels
+  dmas:
+    required: true
+    description: DMA transfer paced by the shared PWM slice wrap

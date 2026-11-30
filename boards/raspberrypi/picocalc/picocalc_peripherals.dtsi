@@ -1,0 +1,16 @@
+/*
+ * Copyright (c) 2026 BH4BXL
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "picocalc_lcd.dtsi"
+#include "picocalc_keyboard.dtsi"
+#include "picocalc_snd.dtsi"
+#include "picocalc_sd.dtsi"
+#include "picocalc_psram.dtsi"
+
+/ {
+    chosen {
+        zephyr,display = &lcd;
+    };
+};

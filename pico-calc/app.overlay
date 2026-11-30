@@ -1,0 +1,9 @@
+/*
+ * Copyright (c) 2026 BH4BXL
+ * SPDX-License-Identifier: MIT
+ */
+
+/* The app leaves CONFIG_REGULATOR off. Use only the POWMAN node for this block. */
+&vreg {
+    status = "disabled";
+};

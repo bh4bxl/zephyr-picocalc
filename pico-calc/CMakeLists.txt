@@ -1,0 +1,29 @@
+# Copyright (c) 2026 BH4BXL
+# SPDX-License-Identifier: Apache-2.0
+
+cmake_minimum_required(VERSION 3.28.0)
+
+list(APPEND EXTRA_ZEPHYR_MODULES
+    "${CMAKE_CURRENT_SOURCE_DIR}/../modules/picocalc-keyboard"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../modules/picocalc-snd"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../modules/picocalc-psram"
+)
+
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(hello_world)
+
+target_sources(app PRIVATE
+    src/main.c
+    src/storage/sd_card.c
+    src/storage/psram_benchmark.c
+    src/storage/worksheet_history.c
+    src/ui/graph.c
+    src/ui/picocalc_ui.c
+    src/ui/theme.c
+)
+target_include_directories(app PRIVATE src)
+generate_inc_file_for_target(app
+    "${CMAKE_CURRENT_SOURCE_DIR}/assets/error.wav"
+    "${ZEPHYR_BINARY_DIR}/include/generated/picocalc_error_wav.inc"
+)
+add_subdirectory(src/bc)

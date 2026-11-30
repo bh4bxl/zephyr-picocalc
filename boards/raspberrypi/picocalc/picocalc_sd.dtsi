@@ -1,0 +1,44 @@
+/*
+ * Copyright (c) 2026 BH4BXL
+ * SPDX-License-Identifier: MIT
+ */
+
+#include <zephyr/dt-bindings/dma/rpi-pico-dma-rp2350.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+&pinctrl {
+    spi0_sd_default: spi0_sd_default {
+        group1 {
+            pinmux = <SPI0_SCK_P18>, <SPI0_TX_P19>;
+        };
+
+        group2 {
+            pinmux = <SPI0_RX_P16>;
+            input-enable;
+        };
+    };
+};
+
+&spi0 {
+    status = "okay";
+    pinctrl-0 = <&spi0_sd_default>;
+    pinctrl-names = "default";
+    cs-gpios = <&gpio0 17 GPIO_ACTIVE_LOW>;
+    overrun-character = <0>;
+
+    dmas = <&dma 2 RPI_PICO_DMA_SLOT_SPI0_TX 0>,
+           <&dma 3 RPI_PICO_DMA_SLOT_SPI0_RX 0>;
+    dma-names = "tx", "rx";
+
+    sd_slot: sdhc@0 {
+        compatible = "zephyr,sdhc-spi-slot";
+        reg = <0>;
+        spi-max-frequency = <8000000>;
+        cd-gpios = <&gpio0 22 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+
+        sd_disk: mmc {
+            compatible = "zephyr,sdmmc-disk";
+            disk-name = "SD";
+        };
+    };
+};
