@@ -7,6 +7,7 @@ list(APPEND EXTRA_ZEPHYR_MODULES
     "${CMAKE_CURRENT_SOURCE_DIR}/../modules/picocalc-keyboard"
     "${CMAKE_CURRENT_SOURCE_DIR}/../modules/picocalc-snd"
     "${CMAKE_CURRENT_SOURCE_DIR}/../modules/picocalc-psram"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../modules/picocalc-st7365p"
 )
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})

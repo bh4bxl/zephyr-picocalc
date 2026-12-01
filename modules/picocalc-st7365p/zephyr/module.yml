@@ -1,0 +1,5 @@
+name: picocalc_st7365p
+build:
+  cmake: .
+  settings:
+    dts_root: .

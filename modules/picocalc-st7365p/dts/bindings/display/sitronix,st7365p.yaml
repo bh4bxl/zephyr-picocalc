@@ -1,0 +1,68 @@
+# Copyright (c) 2026 BH4BXL
+# SPDX-License-Identifier: MIT
+
+description: Sitronix ST7365P controller in four-wire SPI mode with RGB565 or RGB666 pixel transfers
+compatible: "sitronix,st7365p"
+include: [mipi-dbi-spi-device.yaml, display-controller.yaml]
+
+properties:
+  mipi-mode:
+    default: "MIPI_DBI_MODE_SPI_4WIRE"
+  mipi-max-frequency:
+    required: true
+  address-mode:
+    type: int
+    default: 0
+    description: Memory data access control (MADCTL) register value
+  color-mode:
+    type: int
+    required: true
+    enum: [0x65, 0x66]
+    description: COLMOD register value, selecting RGB565 or RGB666 for SPI respectively
+  display-inversion:
+    type: boolean
+    description: Enable display inversion
+  frmctr1:
+    type: uint8-array
+    required: true
+    description: Frame Rate Control 1 (command 0xB1) parameter byte
+  dicctrl:
+    type: uint8-array
+    required: true
+    description: Single parameter byte for Display Inversion Control (command 0xB4)
+  etmod:
+    type: uint8-array
+    required: true
+    description: Entry Mode Set (command 0xB7) parameters
+  cectrl1:
+    type: uint8-array
+    required: true
+    description: Mode Selection (command 0xB9) parameters
+  pwctrl1:
+    type: uint8-array
+    required: true
+    description: Power Control 1 (command 0xC0) parameter bytes
+  pwctrl2:
+    type: uint8-array
+    required: true
+    description: Power Control 2 (command 0xC1) parameter byte
+  pwctrl3:
+    type: uint8-array
+    required: true
+    description: Power Control 3 (command 0xC2) parameters
+  vmctrl:
+    type: uint8-array
+    required: true
+    description: VCOM Control (command 0xC5) parameter byte
+  pgamctrl:
+    type: uint8-array
+    required: true
+    description: Positive Gamma Control (command 0xE0) parameters
+  ngamctrl:
+    type: uint8-array
+    required: true
+    description: Negative Gamma Control (command 0xE1) parameters
+  init-sequence:
+    type: uint8-array
+    required: true
+    description: Additional extended registers as command, parameter count, and parameter bytes

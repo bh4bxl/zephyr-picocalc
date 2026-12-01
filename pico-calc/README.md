@@ -2,7 +2,7 @@
 
 PicoCalc CAS is a Zephyr calculator for the ClockworkPi PicoCalc with a Raspberry Pi Pico 2 W. It provides separate BC and DC worksheets, function plots, and an SD card browser for running calculator scripts.
 
-The app uses LVGL for the display and loads the board's keyboard, audio, and PSRAM driver modules from [`../modules/`](../modules/). The keyboard controller uses I2C1 at address `0x1f` on GP6 (SDA) and GP7 (SCL).
+The app uses LVGL for the display and loads the board's ST7365P display, keyboard, audio, and PSRAM driver modules from [`../modules/`](../modules/). The keyboard controller uses I2C1 at address `0x1f` on GP6 (SDA) and GP7 (SCL).
 
 ## Build and flash
 
