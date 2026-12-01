@@ -25,6 +25,8 @@ The RP2350 SoC has two Cortex-M33 cores and two Hazard3 (RISC-V) cores. Zephyr s
 
 See the [board definitions](../board.yml) and [devicetree configuration](../) for variants and enabled peripherals.
 
+The 320×320 ST7365P panel uses write-only SPI1 with DMA. LVGL renders directly into two-byte RGB565 buffers. For the board's COLMOD setting of `0x65`, the driver packs the pixels in the panel's component and byte order before starting SPI DMA. ClockworkPi identifies the controller in its [display specification update](https://github.com/clockworkpi/PicoCalc/commit/0090c0237a1796054cd1a74f58985dab71897f5f). Panel register values follow the [zeptoforth PicoCalc initialization](https://github.com/tabemann/zeptoforth/blob/master/extra/common/st7365p_8_common.fs).
+
 ### Connections and IOs
 
 See the [PicoCalc pinctrl definitions](../picocalc-pinctrl.dtsi) and the [Raspberry Pi Pico series documentation](https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html) for pin assignments.

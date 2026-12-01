@@ -5,7 +5,6 @@
 
 #include <zephyr/dt-bindings/dma/rpi-pico-dma-rp2350.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
-#include <zephyr/dt-bindings/display/panel.h>
 
 / {
     lcd_dbi: mipi-dbi {
@@ -21,37 +20,42 @@
         #address-cells = <1>;
         #size-cells = <0>;
 
-        lcd: ili9488@0 {
-            compatible = "ilitek,ili9488";
+        lcd: st7365p@0 {
+            compatible = "sitronix,st7365p";
             reg = <0>;
             status = "okay";
 
             width = <320>;
             height = <320>;
-            /* The ILI9488 driver uses 18-bit mode for three-byte pixels. */
-            pixel-format = <PANEL_PIXEL_FORMAT_RGB_888>;
-            /* LVGL's RGB888 buffer stores bytes in B, G, R order. */
-            red-blue-swap;
-
-            mipi-max-frequency = <24000000>;
-
-            rotation = <0>;
-            h-mirror;
+            /* Mirror X and select the panel's BGR component order. */
+            address-mode = <0x48>;
+            color-mode = <0x65>;
             display-inversion;
-
             frmctr1 = [a0];
-            pwctrl1 = [17 15];
-            pwctrl2 = [41];
-            vmctrl = [00 12 80];
+            dicctrl = [02];
+            etmod = [c6];
+            cectrl1 = [02 e0];
+
+            pwctrl1 = [80 06];
+            pwctrl2 = [15];
+            pwctrl3 = [a7];
+            vmctrl = [04];
 
             pgamctrl = [
-                00 03 09 08 16 0a 3f 78
-                4c 09 0a 08 16 1a 0f
+                f0 06 0f 05 04 20 37
+                33 4c 37 13 14 2b 31
             ];
 
             ngamctrl = [
-                00 16 19 03 0f 05 32 45
-                46 04 0e 0d 35 37 0f
+                f0 11 1b 11 0f 0a 37
+                43 4c 37 13 13 2c 32
+            ];
+
+            mipi-max-frequency = <15000000>;
+
+            /* Panel register values from zeptoforth's PicoCalc ST7365P setup. */
+            init-sequence = [
+                e8 08 40 8a 00 00 29 19 aa 33
             ];
         };
     };
