@@ -341,9 +341,12 @@ static void browser_handle_key(uint8_t key)
 
 static void create_browser(lv_obj_t *screen)
 {
+    const int bars_height = active_theme->layout.title_height + active_theme->layout.menu_height;
+
     browser.panel = lv_obj_create(screen);
     lv_obj_set_size(browser.panel, active_theme->layout.dialog_width, LV_SIZE_CONTENT);
-    lv_obj_center(browser.panel);
+    lv_obj_align(browser.panel, LV_ALIGN_TOP_MID, 0,
+                 bars_height + active_theme->layout.browser_section_gap);
     lv_obj_add_style(browser.panel, &palette_styles[STYLE_SURFACE], LV_PART_MAIN);
     lv_obj_set_flex_flow(browser.panel, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(browser.panel, active_theme->layout.browser_padding, 0);

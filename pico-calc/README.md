@@ -49,7 +49,7 @@ Use BC operators and math functions such as `s(x)`, `c(x)`, `l(x)`, and `e(x)`, 
 
 ## Browse the SD card
 
-Insert a FAT-formatted SD card and choose File > Open. The centered dialog shows five entries per page and lists folders and `.bc` or `.dc` scripts. Use Up and Down to move, Enter to open a folder or run a script, and Left to go to the parent folder. Esc closes the browser and unmounts the card. Reopening File > Open restores the last folder, page, and selection until the PicoCalc restarts.
+Insert a FAT-formatted SD card and choose File > Open. The dialog opens just below the menu bar, shows five entries per page, and lists folders and `.bc` or `.dc` scripts. Use Up and Down to move, Enter to open a folder or run a script, and Left to go to the parent folder. Esc closes the browser and unmounts the card. Reopening File > Open restores the last folder, page, and selection until the PicoCalc restarts.
 
 The browser mounts FAT volumes read-only and supports VFAT long filenames. Scripts up to 16 KiB run in the matching worksheet's current session. The history shows the filename followed by any output or interpreter error.
 
