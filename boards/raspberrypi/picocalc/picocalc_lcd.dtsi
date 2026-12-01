@@ -51,7 +51,8 @@
                 43 4c 37 13 13 2c 32
             ];
 
-            mipi-max-frequency = <15000000>;
+            /* Experimental. ST7365P specifies a minimum 66 ns write clock period. */
+            mipi-max-frequency = <37500000>;
 
             /* Panel register values from zeptoforth's PicoCalc ST7365P setup. */
             init-sequence = [
