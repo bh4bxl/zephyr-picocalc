@@ -8,15 +8,15 @@
 #include <errno.h>
 #include <string.h>
 
+#include <hardware/dma.h>
 #include <hardware/gpio.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree/dma.h>
 #include <zephyr/drivers/dma.h>
-#include <zephyr/dt-bindings/dma/rpi-pico-dma-common.h>
 #include <zephyr/drivers/misc/pio_rpi_pico/pio_rpi_pico.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/sys/atomic.h>
+#include <zephyr/sys/barrier.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 
@@ -63,8 +63,6 @@ struct psram_data {
     unsigned int quad_offset;
     pio_sm_config spi_settings;
     pio_sm_config quad_settings;
-    atomic_t dma_pending;
-    atomic_t dma_error;
     uint32_t quad_tx[PSRAM_QUAD_TX_WORDS];
     size_t quad_burst_size;
     uint8_t quad_rx[PSRAM_QUAD_BURST_BYTES];
@@ -143,44 +141,46 @@ static int transfer_burst(const struct device *dev, uint32_t offset, const uint8
     return ret;
 }
 
-static void quad_dma_done(const struct device *dma, void *arg, uint32_t channel, int status)
-{
-    struct psram_data *data = arg;
-
-    ARG_UNUSED(dma);
-    ARG_UNUSED(channel);
-    if (status < 0) {
-        atomic_set(&data->dma_error, status);
-    }
-    atomic_dec(&data->dma_pending);
-}
-
-static int configure_quad_dma(const struct device *dev, bool receive, size_t count)
+/* The Zephyr DMA allocator reserves both channels. Program their fixed PIO
+ * endpoints once, then trigger transfers directly without completion IRQs.
+ */
+static void setup_quad_dma(const struct device *dev)
 {
     const struct psram_config *config = dev->config;
     struct psram_data *data = dev->data;
-    struct dma_block_config block = {
-        .source_address = receive ? (uintptr_t)&data->pio->rxf[data->sm]
-                                  : (uintptr_t)data->quad_tx,
-        .dest_address = receive ? (uintptr_t)data->quad_rx
-                                : (uintptr_t)&data->pio->txf[data->sm],
-        .block_size = count,
-        .source_addr_adj = receive ? DMA_ADDR_ADJ_NO_CHANGE : DMA_ADDR_ADJ_INCREMENT,
-        .dest_addr_adj = receive ? DMA_ADDR_ADJ_INCREMENT : DMA_ADDR_ADJ_NO_CHANGE,
-    };
-    struct dma_config dma = {
-        .dma_slot = RPI_PICO_DMA_DREQ_TO_SLOT(pio_get_dreq(data->pio, data->sm, !receive)),
-        .channel_direction = receive ? PERIPHERAL_TO_MEMORY : MEMORY_TO_PERIPHERAL,
-        .channel_priority = 1,
-        .source_data_size = receive ? 1 : 4,
-        .dest_data_size = receive ? 1 : 4,
-        .block_count = 1,
-        .head_block = &block,
-        .dma_callback = quad_dma_done,
-        .user_data = data,
-    };
+    dma_channel_config tx = dma_channel_get_default_config(config->tx_channel);
+    dma_channel_config rx = dma_channel_get_default_config(config->rx_channel);
 
-    return dma_config(config->dma, receive ? config->rx_channel : config->tx_channel, &dma);
+    channel_config_set_dreq(&tx, pio_get_dreq(data->pio, data->sm, true));
+    channel_config_set_transfer_data_size(&tx, DMA_SIZE_32);
+    channel_config_set_read_increment(&tx, true);
+    channel_config_set_write_increment(&tx, false);
+    channel_config_set_high_priority(&tx, true);
+    channel_config_set_irq_quiet(&tx, true);
+    dma_channel_configure(config->tx_channel, &tx, &data->pio->txf[data->sm],
+                          data->quad_tx, 0, false);
+
+    channel_config_set_dreq(&rx, pio_get_dreq(data->pio, data->sm, false));
+    channel_config_set_transfer_data_size(&rx, DMA_SIZE_8);
+    channel_config_set_read_increment(&rx, false);
+    channel_config_set_write_increment(&rx, true);
+    channel_config_set_high_priority(&rx, true);
+    channel_config_set_irq_quiet(&rx, true);
+    dma_channel_configure(config->rx_channel, &rx, data->quad_rx,
+                          &data->pio->rxf[data->sm], 0, false);
+}
+
+static uint32_t dma_status(uint32_t channel)
+{
+    return dma_hw->ch[channel].al1_ctrl;
+}
+
+static void abort_quad_dma(uint32_t channel)
+{
+    dma_channel_abort(channel);
+    dma_hw->ch[channel].al1_ctrl |= DMA_CH0_CTRL_TRIG_READ_ERROR_BITS |
+                                    DMA_CH0_CTRL_TRIG_WRITE_ERROR_BITS;
+    dma_hw->intr = BIT(channel);
 }
 
 static void set_bus_mode(const struct device *dev, bool quad)
@@ -217,60 +217,69 @@ static int quad_burst(const struct device *dev, uint32_t offset, const uint8_t *
     const size_t words = DIV_ROUND_UP(outputs, 4);
 
     data->quad_tx[0] = (receive_count << 24) | (command << 16) | (2 * outputs - 1);
-    uint8_t bytes[PSRAM_HEADER_BYTES - 1 + PSRAM_QUAD_BURST_BYTES + 3] = {0};
-
-    sys_put_be24(offset, bytes);
+    data->quad_tx[1] = offset << 8;
     if (source) {
-        memcpy(bytes + 3, source, length);
-    }
-    for (size_t i = 0; i < words; i++) {
-        data->quad_tx[1 + i] = sys_get_be32(bytes + 4 * i);
+        data->quad_tx[1] |= source[0];
+
+        size_t i = 1;
+        size_t word = 2;
+        for (; i + 4 <= length; i += 4) {
+            data->quad_tx[word++] = sys_get_be32(source + i);
+        }
+        if (i < length) {
+            uint8_t tail[4] = {0};
+
+            memcpy(tail, source + i, length - i);
+            data->quad_tx[word] = sys_get_be32(tail);
+        }
     }
 
     pio_sm_clear_fifos(pio, sm);
     pio_sm_restart(pio, sm);
     pio_sm_exec(pio, sm, pio_encode_jmp(data->quad_offset) | pio_encode_sideset(2, 1));
     pio_interrupt_clear(pio, done_flag);
-    atomic_set(&data->dma_pending, dest ? 2 : 1);
-    atomic_clear(&data->dma_error);
-
-    int ret = configure_quad_dma(dev, false, (1 + words) * sizeof(uint32_t));
-
-    if (ret == 0 && dest) {
-        ret = configure_quad_dma(dev, true, length);
-        if (ret == 0) {
-            ret = dma_start(config->dma, config->rx_channel);
-        }
+    barrier_dmem_fence_full();
+    if (dest) {
+        dma_channel_set_write_addr(config->rx_channel, data->quad_rx, false);
+        dma_channel_set_transfer_count(config->rx_channel, length, true);
     }
-    if (ret == 0) {
-        ret = dma_start(config->dma, config->tx_channel);
-    }
-    if (ret == 0) {
-        const uint32_t start = k_cycle_get_32();
+    dma_channel_set_read_addr(config->tx_channel, data->quad_tx, false);
+    dma_channel_set_transfer_count(config->tx_channel, 1 + words, true);
 
-        pio_sm_set_enabled(pio, sm, true);
-        while (atomic_get(&data->dma_pending) || !pio_interrupt_get(pio, done_flag)) {
-            ret = atomic_get(&data->dma_error);
-            if (ret < 0) {
-                break;
-            }
-            if (k_cyc_to_us_floor32(k_cycle_get_32() - start) >= PSRAM_TRANSFER_TIMEOUT_US) {
-                ret = -ETIMEDOUT;
-                break;
-            }
+    const uint32_t timeout = k_us_to_cyc_ceil32(PSRAM_TRANSFER_TIMEOUT_US);
+    const uint32_t start = k_cycle_get_32();
+    int ret = 0;
+
+    pio_sm_set_enabled(pio, sm, true);
+    for (;;) {
+        uint32_t status = dma_status(config->tx_channel);
+
+        if (dest) {
+            status |= dma_status(config->rx_channel);
         }
-        if (ret == 0) {
-            ret = atomic_get(&data->dma_error);
+        if (status & DMA_CH0_CTRL_TRIG_AHB_ERROR_BITS) {
+            ret = -EIO;
+            break;
+        }
+        if (!(status & DMA_CH0_CTRL_TRIG_BUSY_BITS) && pio_interrupt_get(pio, done_flag)) {
+            break;
+        }
+        if (k_cycle_get_32() - start >= timeout) {
+            ret = -ETIMEDOUT;
+            break;
         }
     }
 
     pio_sm_set_enabled(pio, sm, false);
     if (ret < 0) {
-        dma_stop(config->dma, config->tx_channel);
-        dma_stop(config->dma, config->rx_channel);
+        /* Release CS even if a stalled DMA left the state machine mid-burst. */
         set_bus_mode(dev, false);
+        abort_quad_dma(config->tx_channel);
+        abort_quad_dma(config->rx_channel);
+        setup_quad_dma(dev);
         LOG_WRN("PSRAM quad DMA failed (%d), using single-bit SPI", ret);
     } else if (dest) {
+        barrier_dmem_fence_full();
         memcpy(dest, data->quad_rx, length);
     }
     return ret;
@@ -416,8 +425,8 @@ static int try_quad_mode(const struct device *dev, bool spi_detected, size_t len
     if (data->quad) {
         set_bus_mode(dev, false);
     }
-    LOG_WRN("PSRAM quad verification failed for %u-byte bursts (%d, restore %d)",
-            (unsigned int)length, ret, restore);
+    LOG_WRN("PSRAM quad verification failed for %u-byte bursts at divider %u.%u (%d, restore %d)",
+            (unsigned int)length, divider_halves / 2, (divider_halves % 2) * 5, ret, restore);
     return ret < 0 ? ret : restore;
 }
 
@@ -438,16 +447,23 @@ static int probe(const struct device *dev)
     const struct psram_config *config = dev->config;
     bool spi_detected = ret == 0;
 
-    /* 128 bytes take about 7.4 us at 37.5 MHz, close to the 8 us CS limit.
-     * Qualify the entire burst to check for wraparound and timing errors.
-     */
+    /* Verify a full burst before choosing its size and clock divider. */
     int quad_ret = -ENOTSUP;
 
-    if (spi_detected && config->size % PSRAM_QUAD_BURST_BYTES == 0) {
-        quad_ret = try_quad_mode(dev, true, PSRAM_QUAD_BURST_BYTES, 2);
-    }
-    if (quad_ret < 0 && spi_detected && config->size % PSRAM_QUAD_MID_BURST_BYTES == 0) {
-        quad_ret = try_quad_mode(dev, true, PSRAM_QUAD_MID_BURST_BYTES, 3);
+    static const struct {
+        unsigned int bytes;
+        unsigned int divider_halves;
+    } quad_modes[] = {
+        {PSRAM_QUAD_BURST_BYTES, 2},
+        {PSRAM_QUAD_MID_BURST_BYTES, 2},
+        {PSRAM_QUAD_MID_BURST_BYTES, 3},
+        {PSRAM_QUAD_MID_BURST_BYTES, 4},
+    };
+
+    for (size_t i = 0; spi_detected && quad_ret < 0 && i < ARRAY_SIZE(quad_modes); i++) {
+        if (config->size % quad_modes[i].bytes == 0) {
+            quad_ret = try_quad_mode(dev, true, quad_modes[i].bytes, quad_modes[i].divider_halves);
+        }
     }
     if (quad_ret < 0) {
         quad_ret = try_quad_mode(dev, spi_detected, PSRAM_QUAD_FALLBACK_BYTES, 4);
@@ -627,6 +643,8 @@ static int psram_init(const struct device *dev)
         dma_release_channel(config->dma, config->tx_channel);
         return ret;
     }
+
+    setup_quad_dma(dev);
 
     pio_sm_config sm_config = pio_get_default_sm_config();
     sm_config_set_wrap(&sm_config, data->program_offset, data->program_offset + SPI_WRAP);

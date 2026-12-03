@@ -13,12 +13,15 @@
 #if DT_NODE_HAS_STATUS(DT_NODELABEL(psram), okay)
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
 #include <picocalc_psram.h>
 
+LOG_MODULE_REGISTER(picocalc_psram_benchmark, CONFIG_LOG_DEFAULT_LEVEL);
+
 #define PSRAM_NODE DT_NODELABEL(psram)
-#define BENCHMARK_BYTES (1024U * 1024U)
+#define BENCHMARK_BYTES (4U * 1024U * 1024U)
 #define BENCHMARK_START (DT_PROP(PSRAM_NODE, size_bytes) - BENCHMARK_BYTES)
 #define BENCHMARK_CHUNK_BYTES 256U
 #define PROGRESS_INTERVAL_BYTES (256U * 1024U)
@@ -41,8 +44,13 @@ static int verify_pattern(struct picocalc_psram_benchmark *result, uint32_t offs
                           const uint8_t *buffer, size_t count)
 {
     for (size_t i = 0; i < count; i++) {
-        if (buffer[i] != pattern(offset + i)) {
-            result->failed_offset = offset + i;
+        const uint32_t address = offset + i;
+        const uint8_t expected = pattern(address);
+
+        if (buffer[i] != expected) {
+            result->failed_offset = address;
+            LOG_ERR("PSRAM benchmark mismatch at 0x%06x: expected 0x%02x, got 0x%02x",
+                    address, expected, buffer[i]);
             return -EILSEQ;
         }
     }
@@ -73,6 +81,7 @@ int picocalc_psram_benchmark(struct picocalc_psram_benchmark *result,
 
         write_cycles += k_cycle_get_32() - start;
         if (ret < 0) {
+            LOG_ERR("PSRAM benchmark write failed for block at 0x%06x: %d", offset, ret);
             return ret;
         }
     }
@@ -87,6 +96,7 @@ int picocalc_psram_benchmark(struct picocalc_psram_benchmark *result,
 
         read_cycles += k_cycle_get_32() - start;
         if (ret < 0) {
+            LOG_ERR("PSRAM benchmark read failed for block at 0x%06x: %d", offset, ret);
             return ret;
         }
         ret = verify_pattern(result, offset, buffer, sizeof(buffer));
