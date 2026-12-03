@@ -18,6 +18,7 @@ target_sources(app PRIVATE
     src/storage/sd_card.c
     src/storage/psram_benchmark.c
     src/storage/worksheet_history.c
+    src/ui/fonts/chicago_kare_18.c
     src/ui/graph.c
     src/ui/picocalc_ui.c
     src/ui/theme.c
