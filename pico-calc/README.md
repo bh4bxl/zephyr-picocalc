@@ -55,11 +55,11 @@ The browser mounts FAT volumes read-only and supports VFAT long filenames. Scrip
 
 ## Benchmark onboard PSRAM
 
-Choose Help > PSRAM Benchmark to overwrite and verify the last 1 MiB of the PicoCalc mainboard's 8 MiB PSRAM. The dialog reports write and read throughput in KiB/s or the first failure. Esc closes the dialog.
+Choose Help > PSRAM Benchmark to overwrite and verify the last 4 MiB of the PicoCalc mainboard's 8 MiB PSRAM. The dialog reports write and read throughput in KiB/s or the first failure. Esc closes the dialog.
 
-The test covers byte offsets `0x700000` through `0x7FFFFF`. Worksheet history and inactive interpreter heaps occupy lower addresses and stay outside the test range.
+The test covers byte offsets `0x400000` through `0x7FFFFF`. Worksheet history and inactive interpreter heaps occupy lower addresses and stay outside the test range.
 
-The driver uses Quad SPI with DMA and can fall back to single-bit SPI. The UART line `PSRAM using Quad SPI with DMA` reports the selected burst size and PIO divider. The supported quad combinations are 128 bytes at 37.5 MHz, 64 bytes at 25 MHz, and 32 bytes at 18.75 MHz.
+The driver uses Quad SPI with DMA and can fall back to single-bit SPI. The UART line `PSRAM using Quad SPI with DMA` reports the selected burst size and PIO divider. The supported quad combinations are 128 bytes at 37.5 MHz, 64 bytes at 37.5, 25, or 18.75 MHz, and 32 bytes at 18.75 MHz.
 
 ## Licensing
 

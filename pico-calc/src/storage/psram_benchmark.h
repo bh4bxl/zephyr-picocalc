@@ -18,7 +18,7 @@ struct picocalc_psram_benchmark {
 
 typedef void (*picocalc_psram_progress_cb)(bool reading, uint32_t bytes_done, uint32_t total);
 
-/* Overwrites and verifies the final 1 MiB of PSRAM. Progress runs on the calling thread. */
+/* Overwrites and verifies the final 4 MiB of PSRAM. Progress runs on the calling thread. */
 int picocalc_psram_benchmark(struct picocalc_psram_benchmark *result,
                             picocalc_psram_progress_cb progress);
 
