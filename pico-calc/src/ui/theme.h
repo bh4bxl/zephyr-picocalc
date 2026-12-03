@@ -7,6 +7,9 @@
 #define PICOCALC_UI_THEME_H
 
 #include <stdint.h>
+#include <lvgl.h>
+
+LV_FONT_DECLARE(chicago_kare_18);
 
 struct picocalc_theme_colors {
     uint32_t screen;

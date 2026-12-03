@@ -228,7 +228,8 @@ void picocalc_graph_init(lv_obj_t *screen, const struct picocalc_theme *theme)
 {
     graph.theme = theme;
     graph.dialog = create_panel(screen, theme->layout.graph_input_height);
-    create_label(graph.dialog, "Graph equation");
+    lv_obj_t *heading = create_label(graph.dialog, "Graph equation");
+    lv_obj_set_style_text_font(heading, &chicago_kare_18, 0);
     graph.input = lv_textarea_create(graph.dialog);
     lv_obj_set_size(graph.input, LV_PCT(100), theme->layout.input_height);
     lv_textarea_set_one_line(graph.input, true);

@@ -353,7 +353,8 @@ static void create_browser(lv_obj_t *screen)
     lv_obj_set_style_pad_row(browser.panel, active_theme->layout.browser_section_gap, 0);
     lv_obj_set_scrollable(browser.panel, false);
 
-    add_label(browser.panel, "Open SD Card", STYLE_RESULT);
+    lv_obj_t *heading = add_label(browser.panel, "Open SD Card", STYLE_RESULT);
+    lv_obj_set_style_text_font(heading, &chicago_kare_18, 0);
     browser.path_label = add_label(browser.panel, "", STYLE_TEXT);
     lv_obj_set_width(browser.path_label, LV_PCT(100));
     lv_label_set_long_mode(browser.path_label, LV_LABEL_LONG_MODE_DOTS);
@@ -575,6 +576,7 @@ static void create_menus(lv_obj_t *screen)
                     (active_theme->layout.menu_tab_width + active_theme->layout.menu_tab_gap) * i;
 
         menu_titles[i] = add_label(bar, menus[i].title, STYLE_MENU_ITEM);
+        lv_obj_set_style_text_font(menu_titles[i], &chicago_kare_18, 0);
         lv_obj_set_pos(menu_titles[i], tab_x, active_theme->layout.menu_tab_top);
         lv_obj_set_size(menu_titles[i], active_theme->layout.menu_tab_width,
                         active_theme->layout.menu_tab_height);
@@ -595,6 +597,7 @@ static void create_menus(lv_obj_t *screen)
 
     for (unsigned int i = 0; i < ARRAY_SIZE(menu_items); i++) {
         menu_items[i] = add_label(menu_popup, "", STYLE_MENU_ITEM);
+        lv_obj_set_style_text_font(menu_items[i], &chicago_kare_18, 0);
         lv_obj_set_pos(menu_items[i], 0, active_theme->layout.menu_row_height * i);
         lv_obj_set_size(menu_items[i], LV_PCT(100), active_theme->layout.menu_row_height);
         lv_obj_set_style_pad_top(menu_items[i], active_theme->layout.menu_row_text_top, 0);
@@ -834,6 +837,7 @@ void picocalc_ui_init(const struct picocalc_theme *theme)
     lv_obj_set_scrollable(header, false);
 
     title = add_label(header, "PicoCalc CAS(BC)", STYLE_TITLE);
+    lv_obj_set_style_text_font(title, &chicago_kare_18, 0);
     lv_obj_align(title, LV_ALIGN_LEFT_MID, active_theme->layout.title_inset, 0);
 
     battery_text = add_label(header, "--%", STYLE_TITLE);
@@ -873,6 +877,7 @@ void picocalc_ui_init(const struct picocalc_theme *theme)
     lv_obj_set_scroll_dir(detail, LV_DIR_VER);
     lv_obj_set_scrollable(detail, false);
     detail_title = add_label(detail, "", STYLE_RESULT);
+    lv_obj_set_style_text_font(detail_title, &chicago_kare_18, 0);
     detail_body = add_label(detail, "", STYLE_TEXT);
     lv_obj_set_width(detail_body, LV_PCT(100));
     lv_obj_align(detail_body, LV_ALIGN_TOP_LEFT, 0, active_theme->layout.dialog_body_top);
