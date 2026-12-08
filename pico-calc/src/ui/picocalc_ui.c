@@ -17,6 +17,7 @@
 #include <lvgl.h>
 #include <zephyr/device.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/settings/settings.h>
 #include <zephyr/sys/util.h>
 
 #include <picocalc_snd.h>
@@ -28,6 +29,7 @@
 
 LOG_MODULE_DECLARE(picocalc_lvgl, LOG_LEVEL_INF);
 
+#define THEME_SETTINGS_KEY "picocalc/theme"
 #define MAX_EXPRESSION_LENGTH 128
 #define HISTORY_VIEW_ENTRIES 4
 #define SD_BROWSER_PAGE_SIZE 5
@@ -59,8 +61,8 @@ enum menu_index {
 };
 
 enum theme_menu_item {
-    THEME_LIGHT,
-    THEME_DARK,
+    THEME_LIGHT = 0,
+    THEME_DARK = 1,
     THEME_ITEM_COUNT,
 };
 
@@ -470,13 +472,50 @@ static void show_psram_benchmark(void)
     }
 }
 
+static bool load_dark_theme(void)
+{
+    uint8_t theme = THEME_LIGHT;
+    int ret = settings_subsys_init();
+
+    if (ret < 0) {
+        LOG_WRN("Could not initialize settings (%d)", ret);
+        return false;
+    }
+
+    ssize_t size = settings_load_one(THEME_SETTINGS_KEY, &theme, sizeof(theme));
+
+    if (size < 0 && size != -ENOENT) {
+        LOG_WRN("Could not load theme (%zd)", size);
+    }
+    if (size == sizeof(theme) && theme < THEME_ITEM_COUNT) {
+        LOG_INF("Restored theme: %s", theme == THEME_DARK ? "Dark" : "Light");
+    }
+    return size == sizeof(theme) && theme == THEME_DARK;
+}
+
 static void activate_menu_item(void)
 {
     menu_open = false;
     update_menu();
 
     if (selected_menu == MENU_THEME) {
-        apply_palette(selected_item == THEME_DARK ? &ui_dark_colors : &active_theme->colors);
+        uint8_t theme = selected_item == THEME_DARK ? THEME_DARK : THEME_LIGHT;
+        int ret = settings_save_one(THEME_SETTINGS_KEY, &theme, sizeof(theme));
+
+        apply_palette(theme == THEME_DARK ? &ui_dark_colors : &active_theme->colors);
+        if (ret < 0) {
+            LOG_WRN("Could not save theme (%d)", ret);
+        } else {
+            uint8_t saved_theme;
+            ssize_t size = settings_load_one(THEME_SETTINGS_KEY, &saved_theme,
+                                             sizeof(saved_theme));
+
+            if (size != sizeof(saved_theme) || saved_theme != theme) {
+                LOG_WRN("Theme read-back failed (size %zd)", size);
+            } else {
+                LOG_INF("Saved theme: %s", theme == THEME_DARK ? "Dark" : "Light");
+            }
+        }
         return;
     }
 
@@ -821,7 +860,7 @@ void picocalc_ui_init(const struct picocalc_theme *theme)
     for (unsigned int i = 0; i < ARRAY_SIZE(palette_styles); i++) {
         lv_style_init(&palette_styles[i]);
     }
-    apply_palette(&theme->colors);
+    apply_palette(load_dark_theme() ? &ui_dark_colors : &theme->colors);
 
     lv_obj_add_style(screen, &palette_styles[STYLE_SCREEN], LV_PART_MAIN);
     lv_obj_set_scrollable(screen, false);

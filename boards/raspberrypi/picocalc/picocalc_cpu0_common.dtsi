@@ -11,6 +11,11 @@
 #include <raspberrypi/partitions_0x0_default.dtsi>
 
 #include "picocalc_common.dtsi"
+#include "picocalc_settings.dtsi"
+
+&code_partition {
+	reg = <0x0 0x380000>;
+};
 
 / {
 	chosen {
