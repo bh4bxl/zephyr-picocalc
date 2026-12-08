@@ -30,6 +30,7 @@
 LOG_MODULE_DECLARE(picocalc_lvgl, LOG_LEVEL_INF);
 
 #define THEME_SETTINGS_KEY "picocalc/theme"
+#define FONTS_SETTINGS_KEY "picocalc/fonts"
 #define MAX_EXPRESSION_LENGTH 128
 #define HISTORY_VIEW_ENTRIES 4
 #define SD_BROWSER_PAGE_SIZE 5
@@ -56,14 +57,32 @@ enum help_menu_item {
 
 enum menu_index {
     MENU_FILE,
-    MENU_THEME,
+    MENU_SETTING,
     MENU_HELP,
 };
 
-enum theme_menu_item {
+enum setting_menu_item {
+    SETTING_THEME,
+    SETTING_FONT,
+    SETTING_ITEM_COUNT,
+};
+
+enum ui_font {
+    FONT_ZEPHYR = 0,
+    FONT_CHICAGO_KARE = 1,
+    FONT_COUNT,
+};
+
+enum font_role {
+    FONT_SYSTEM,
+    FONT_CONTENT,
+    FONT_ROLE_COUNT,
+};
+
+enum theme_choice {
     THEME_LIGHT = 0,
     THEME_DARK = 1,
-    THEME_ITEM_COUNT,
+    THEME_COUNT,
 };
 
 enum palette_style {
@@ -87,7 +106,7 @@ static const struct {
     unsigned int item_count;
 } menus[] = {
     [MENU_FILE] = {"File", {"BC", "DC", "Graph", "Open"}, FILE_ITEM_COUNT},
-    [MENU_THEME] = {"Theme", {"Light", "Dark"}, THEME_ITEM_COUNT},
+    [MENU_SETTING] = {"Setting", {"Theme", "Font"}, SETTING_ITEM_COUNT},
     [MENU_HELP] = {"Help", {"BC", "DC", "About", "PSRAM Benchmark"}, HELP_ITEM_COUNT},
 };
 
@@ -144,6 +163,17 @@ static const char dc_help_text[] =
 
 static const struct picocalc_theme *active_theme;
 static lv_style_t palette_styles[STYLE_COUNT];
+static lv_style_t font_styles[FONT_ROLE_COUNT];
+static uint8_t current_theme = THEME_LIGHT;
+static uint8_t current_fonts[FONT_ROLE_COUNT] = {FONT_ZEPHYR, FONT_ZEPHYR};
+static const char *const theme_names[] = {"Light", "Dark"};
+static const char *const font_names[] = {"Zephyr", "Chicago-Kare"};
+static struct {
+    bool open;
+    enum setting_menu_item item;
+    unsigned int row;
+    uint8_t fonts[FONT_ROLE_COUNT];
+} setting_dialog;
 static lv_obj_t *histories[BC_WORKSHEET_MODE_COUNT];
 static struct {
     unsigned int first;
@@ -210,6 +240,7 @@ static lv_obj_t *add_label(lv_obj_t *parent, const char *text, enum palette_styl
 
     lv_label_set_text(label, text);
     lv_obj_add_style(label, &palette_styles[style], LV_PART_MAIN);
+    lv_obj_add_style(label, &font_styles[FONT_SYSTEM], LV_PART_MAIN);
     return label;
 }
 
@@ -355,8 +386,7 @@ static void create_browser(lv_obj_t *screen)
     lv_obj_set_style_pad_row(browser.panel, active_theme->layout.browser_section_gap, 0);
     lv_obj_set_scrollable(browser.panel, false);
 
-    lv_obj_t *heading = add_label(browser.panel, "Open SD Card", STYLE_RESULT);
-    lv_obj_set_style_text_font(heading, &chicago_kare_18, 0);
+    add_label(browser.panel, "Open SD Card", STYLE_RESULT);
     browser.path_label = add_label(browser.panel, "", STYLE_TEXT);
     lv_obj_set_width(browser.path_label, LV_PCT(100));
     lv_label_set_long_mode(browser.path_label, LV_LABEL_LONG_MODE_DOTS);
@@ -472,25 +502,130 @@ static void show_psram_benchmark(void)
     }
 }
 
-static bool load_dark_theme(void)
+static void apply_fonts(void)
 {
-    uint8_t theme = THEME_LIGHT;
+    for (unsigned int i = 0; i < FONT_ROLE_COUNT; i++) {
+        const lv_font_t *font = current_fonts[i] == FONT_CHICAGO_KARE
+                                    ? &chicago_kare_18 : LV_FONT_DEFAULT;
+
+        lv_style_set_text_font(&font_styles[i], font);
+        lv_obj_report_style_change(&font_styles[i]);
+    }
+}
+
+static void load_preferences(void)
+{
     int ret = settings_subsys_init();
 
     if (ret < 0) {
         LOG_WRN("Could not initialize settings (%d)", ret);
+        return;
+    }
+
+    uint8_t theme;
+    uint8_t fonts[FONT_ROLE_COUNT];
+
+    if (settings_load_one(THEME_SETTINGS_KEY, &theme, sizeof(theme)) == sizeof(theme) &&
+        theme < THEME_COUNT) {
+        current_theme = theme;
+        LOG_INF("Restored theme: %s", theme_names[theme]);
+    }
+    if (settings_load_one(FONTS_SETTINGS_KEY, fonts, sizeof(fonts)) == sizeof(fonts) &&
+        fonts[FONT_SYSTEM] < FONT_COUNT && fonts[FONT_CONTENT] < FONT_COUNT) {
+        memcpy(current_fonts, fonts, sizeof(fonts));
+    }
+}
+
+static bool save_preference(const char *key, const uint8_t *value, size_t size)
+{
+    uint8_t saved[FONT_ROLE_COUNT];
+    int ret = settings_save_one(key, value, size);
+
+    if (ret < 0) {
+        LOG_WRN("Could not save %s (%d)", key, ret);
         return false;
     }
 
-    ssize_t size = settings_load_one(THEME_SETTINGS_KEY, &theme, sizeof(theme));
+    ssize_t length = settings_load_one(key, saved, size);
 
-    if (size < 0 && size != -ENOENT) {
-        LOG_WRN("Could not load theme (%zd)", size);
+    if (length != (ssize_t)size || memcmp(value, saved, size) != 0) {
+        LOG_WRN("Could not verify %s (size %zd)", key, length);
+        return false;
     }
-    if (size == sizeof(theme) && theme < THEME_ITEM_COUNT) {
-        LOG_INF("Restored theme: %s", theme == THEME_DARK ? "Dark" : "Light");
+    return true;
+}
+
+static void update_setting_dialog(void)
+{
+    const char *first = setting_dialog.row == 0 ? ">" : " ";
+    const char *second = setting_dialog.row == 1 ? ">" : " ";
+
+    if (setting_dialog.item == SETTING_THEME) {
+        lv_label_set_text_fmt(detail_body, "%s Light\n%s Dark\n\nUp/Down select\nEnter save   Esc cancel",
+                              first, second);
+    } else {
+        lv_label_set_text_fmt(detail_body,
+                              "%s System: %s\n%s Content: %s\n\nUp/Down select\nLeft/Right change font\n"
+                              "Enter save   Esc cancel",
+                              first, font_names[setting_dialog.fonts[FONT_SYSTEM]],
+                              second, font_names[setting_dialog.fonts[FONT_CONTENT]]);
     }
-    return size == sizeof(theme) && theme == THEME_DARK;
+}
+
+static void open_setting_dialog(enum setting_menu_item item)
+{
+    setting_dialog.open = true;
+    setting_dialog.item = item;
+    setting_dialog.row = item == SETTING_THEME ? current_theme : FONT_SYSTEM;
+    memcpy(setting_dialog.fonts, current_fonts, sizeof(current_fonts));
+    lv_obj_set_height(detail, active_theme->layout.help_dialog_height);
+    lv_obj_set_scrollable(detail, false);
+    lv_label_set_text(detail_title, menus[MENU_SETTING].items[item]);
+    update_setting_dialog();
+    lv_obj_set_hidden(detail, false);
+    lv_obj_scroll_to_y(detail, 0, LV_ANIM_OFF);
+}
+
+static void handle_setting_key(uint8_t key)
+{
+    if (key == KEY_ESCAPE) {
+        setting_dialog.open = false;
+        lv_obj_set_hidden(detail, true);
+    } else if (key == KEY_UP || key == KEY_DOWN) {
+        setting_dialog.row = 1 - setting_dialog.row;
+        update_setting_dialog();
+    } else if (setting_dialog.item == SETTING_FONT && (key == KEY_LEFT || key == KEY_RIGHT)) {
+        uint8_t *font = &setting_dialog.fonts[setting_dialog.row];
+
+        *font = (*font + (key == KEY_RIGHT ? 1 : FONT_COUNT - 1)) % FONT_COUNT;
+        update_setting_dialog();
+    } else if (key == '\r' || key == '\n') {
+        bool saved;
+
+        if (setting_dialog.item == SETTING_THEME) {
+            uint8_t theme = setting_dialog.row;
+
+            saved = save_preference(THEME_SETTINGS_KEY, &theme, sizeof(theme));
+            if (saved) {
+                current_theme = theme;
+                apply_palette(theme == THEME_DARK ? &ui_dark_colors : &active_theme->colors);
+                LOG_INF("Saved theme: %s", theme_names[theme]);
+            }
+        } else {
+            saved = save_preference(FONTS_SETTINGS_KEY, setting_dialog.fonts,
+                                    sizeof(setting_dialog.fonts));
+            if (saved) {
+                memcpy(current_fonts, setting_dialog.fonts, sizeof(current_fonts));
+                apply_fonts();
+            }
+        }
+        if (saved) {
+            setting_dialog.open = false;
+            lv_obj_set_hidden(detail, true);
+        } else {
+            lv_label_set_text(detail_body, "Could not save settings.\nEnter retry   Esc cancel");
+        }
+    }
 }
 
 static void activate_menu_item(void)
@@ -498,24 +633,8 @@ static void activate_menu_item(void)
     menu_open = false;
     update_menu();
 
-    if (selected_menu == MENU_THEME) {
-        uint8_t theme = selected_item == THEME_DARK ? THEME_DARK : THEME_LIGHT;
-        int ret = settings_save_one(THEME_SETTINGS_KEY, &theme, sizeof(theme));
-
-        apply_palette(theme == THEME_DARK ? &ui_dark_colors : &active_theme->colors);
-        if (ret < 0) {
-            LOG_WRN("Could not save theme (%d)", ret);
-        } else {
-            uint8_t saved_theme;
-            ssize_t size = settings_load_one(THEME_SETTINGS_KEY, &saved_theme,
-                                             sizeof(saved_theme));
-
-            if (size != sizeof(saved_theme) || saved_theme != theme) {
-                LOG_WRN("Theme read-back failed (size %zd)", size);
-            } else {
-                LOG_INF("Saved theme: %s", theme == THEME_DARK ? "Dark" : "Light");
-            }
-        }
+    if (selected_menu == MENU_SETTING) {
+        open_setting_dialog(selected_item);
         return;
     }
 
@@ -615,7 +734,6 @@ static void create_menus(lv_obj_t *screen)
                     (active_theme->layout.menu_tab_width + active_theme->layout.menu_tab_gap) * i;
 
         menu_titles[i] = add_label(bar, menus[i].title, STYLE_MENU_ITEM);
-        lv_obj_set_style_text_font(menu_titles[i], &chicago_kare_18, 0);
         lv_obj_set_pos(menu_titles[i], tab_x, active_theme->layout.menu_tab_top);
         lv_obj_set_size(menu_titles[i], active_theme->layout.menu_tab_width,
                         active_theme->layout.menu_tab_height);
@@ -636,7 +754,6 @@ static void create_menus(lv_obj_t *screen)
 
     for (unsigned int i = 0; i < ARRAY_SIZE(menu_items); i++) {
         menu_items[i] = add_label(menu_popup, "", STYLE_MENU_ITEM);
-        lv_obj_set_style_text_font(menu_items[i], &chicago_kare_18, 0);
         lv_obj_set_pos(menu_items[i], 0, active_theme->layout.menu_row_height * i);
         lv_obj_set_size(menu_items[i], LV_PCT(100), active_theme->layout.menu_row_height);
         lv_obj_set_style_pad_top(menu_items[i], active_theme->layout.menu_row_text_top, 0);
@@ -665,6 +782,7 @@ static lv_obj_t *add_history_entry(const char *description)
     lv_obj_set_scrollable(entry, false);
 
     lv_obj_t *question = add_label(entry, description, STYLE_TEXT);
+    lv_obj_add_style(question, &font_styles[FONT_CONTENT], LV_PART_MAIN);
     lv_obj_set_width(question, LV_PCT(100));
     lv_label_set_long_mode(question, LV_LABEL_LONG_MODE_WRAP);
 
@@ -682,6 +800,7 @@ static void add_history_result(lv_obj_t *entry, const char *text, bool failed)
     if (*text) {
         lv_obj_t *result = add_label(entry, text, failed ? STYLE_ERROR : STYLE_RESULT);
 
+        lv_obj_add_style(result, &font_styles[FONT_CONTENT], LV_PART_MAIN);
         lv_obj_set_width(result, LV_PCT(100));
         lv_label_set_long_mode(result, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_style_text_align(result, LV_TEXT_ALIGN_RIGHT, 0);
@@ -860,7 +979,12 @@ void picocalc_ui_init(const struct picocalc_theme *theme)
     for (unsigned int i = 0; i < ARRAY_SIZE(palette_styles); i++) {
         lv_style_init(&palette_styles[i]);
     }
-    apply_palette(load_dark_theme() ? &ui_dark_colors : &theme->colors);
+    for (unsigned int i = 0; i < ARRAY_SIZE(font_styles); i++) {
+        lv_style_init(&font_styles[i]);
+    }
+    load_preferences();
+    apply_fonts();
+    apply_palette(current_theme == THEME_DARK ? &ui_dark_colors : &theme->colors);
 
     lv_obj_add_style(screen, &palette_styles[STYLE_SCREEN], LV_PART_MAIN);
     lv_obj_set_scrollable(screen, false);
@@ -876,7 +1000,6 @@ void picocalc_ui_init(const struct picocalc_theme *theme)
     lv_obj_set_scrollable(header, false);
 
     title = add_label(header, "PicoCalc CAS(BC)", STYLE_TITLE);
-    lv_obj_set_style_text_font(title, &chicago_kare_18, 0);
     lv_obj_align(title, LV_ALIGN_LEFT_MID, active_theme->layout.title_inset, 0);
 
     battery_text = add_label(header, "--%", STYLE_TITLE);
@@ -885,8 +1008,10 @@ void picocalc_ui_init(const struct picocalc_theme *theme)
     lv_obj_align(battery_text, LV_ALIGN_RIGHT_MID, -active_theme->layout.title_inset, 0);
 
     battery_icon = add_label(header, LV_SYMBOL_BATTERY_EMPTY, STYLE_TITLE);
+    lv_obj_set_style_text_font(battery_icon, LV_FONT_DEFAULT, 0);
     lv_obj_align(battery_icon, LV_ALIGN_RIGHT_MID, -active_theme->layout.battery_icon_inset, 0);
     charging_icon = add_label(header, LV_SYMBOL_CHARGE, STYLE_CHARGING);
+    lv_obj_set_style_text_font(charging_icon, LV_FONT_DEFAULT, 0);
     lv_obj_align(charging_icon, LV_ALIGN_RIGHT_MID, -active_theme->layout.charging_icon_inset, 0);
     lv_obj_set_hidden(charging_icon, true);
 
@@ -895,6 +1020,7 @@ void picocalc_ui_init(const struct picocalc_theme *theme)
     lv_obj_set_hidden(histories[BC_WORKSHEET_DC], true);
 
     input = lv_textarea_create(screen);
+    lv_obj_add_style(input, &font_styles[FONT_CONTENT], LV_PART_MAIN);
     lv_textarea_set_one_line(input, true);
     lv_textarea_set_max_length(input, MAX_EXPRESSION_LENGTH);
     lv_textarea_set_placeholder_text(input, "Enter a bc expression");
@@ -916,7 +1042,6 @@ void picocalc_ui_init(const struct picocalc_theme *theme)
     lv_obj_set_scroll_dir(detail, LV_DIR_VER);
     lv_obj_set_scrollable(detail, false);
     detail_title = add_label(detail, "", STYLE_RESULT);
-    lv_obj_set_style_text_font(detail_title, &chicago_kare_18, 0);
     detail_body = add_label(detail, "", STYLE_TEXT);
     lv_obj_set_width(detail_body, LV_PCT(100));
     lv_obj_align(detail_body, LV_ALIGN_TOP_LEFT, 0, active_theme->layout.dialog_body_top);
@@ -924,7 +1049,8 @@ void picocalc_ui_init(const struct picocalc_theme *theme)
 
     create_browser(screen);
     create_menus(screen);
-    picocalc_graph_init(screen, active_theme);
+    picocalc_graph_init(screen, active_theme, &font_styles[FONT_SYSTEM],
+                        &font_styles[FONT_CONTENT]);
 }
 
 void picocalc_ui_handle_key(uint8_t key)
@@ -936,6 +1062,8 @@ void picocalc_ui_handle_key(uint8_t key)
 
     if (menu_open) {
         handle_menu_key(key);
+    } else if (setting_dialog.open) {
+        handle_setting_key(key);
     } else if (!lv_obj_is_hidden(browser.panel)) {
         browser_handle_key(key);
     } else if (!lv_obj_is_hidden(detail)) {
