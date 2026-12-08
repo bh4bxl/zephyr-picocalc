@@ -82,6 +82,9 @@
 
 #include <raspberrypi/partitions_4M_sysbuild.dtsi>
 
+/delete-node/ &storage_partition;
+#include "picocalc_settings.dtsi"
+
 / {
 	chosen {
 		zephyr,code-partition = &slot0_partition;

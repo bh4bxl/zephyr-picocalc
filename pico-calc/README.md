@@ -35,7 +35,7 @@ Enter `1/0` in BC to check the error sound. The embedded `assets/error.wav` shou
 
 Press Esc to open the menu bar. Use Left and Right to switch between File, Theme, and Help, Up and Down to select an item, and Enter to confirm. Select File > DC to open the reverse Polish calculator. Enter `2 3 + p` to add two numbers and print `5`. DC keeps its stack and registers between submissions. Enter `q` to reset the DC session.
 
-Each worksheet keeps its own draft and the last 16 history entries. Use Left and Right to move the cursor, Backspace to delete the previous character, and Up and Down to scroll history. Choose Theme > Light or Theme > Dark to change the palette. The title bar shows the battery percentage and charging status. Help > BC and Help > DC show the built-in references.
+Each worksheet keeps its own draft and the last 16 history entries. Use Left and Right to move the cursor, Backspace to delete the previous character, and Up and Down to scroll history. Choose Theme > Light or Theme > Dark to change the palette. PicoCalc saves the selection in Zephyr Settings and restores it at boot. The last 512 KiB of onboard flash (offset `0x380000`) is reserved for settings. A full flash erase clears the saved palette. The title bar shows the battery percentage and charging status. Help > BC and Help > DC show the built-in references.
 
 BC and DC share a 96 KiB SRAM arena. BC can use all 96 KiB and DC uses 64 KiB. Switching away from a live worksheet saves its interpreter heap to PSRAM, so the switch requires working PSRAM. History also uses PSRAM when available. If a history write fails, the worksheet keeps new entries in internal RAM. Worksheet state lasts for the current firmware session.
 

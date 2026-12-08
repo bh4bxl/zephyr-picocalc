@@ -23,6 +23,11 @@ target_sources(app PRIVATE
     src/ui/picocalc_ui.c
     src/ui/theme.c
 )
+if(CONFIG_SOC_SERIES_RP2350 AND CONFIG_FLASH_RPI_PICO)
+    target_sources(app PRIVATE src/storage/rp2350_flash.c)
+    zephyr_ld_options(-Wl,--wrap=flash_write_partial)
+endif()
+
 target_include_directories(app PRIVATE src)
 generate_inc_file_for_target(app
     "${CMAKE_CURRENT_SOURCE_DIR}/assets/error.wav"
