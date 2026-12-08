@@ -224,21 +224,25 @@ static lv_obj_t *create_label(lv_obj_t *panel, const char *text)
     return label;
 }
 
-void picocalc_graph_init(lv_obj_t *screen, const struct picocalc_theme *theme)
+void picocalc_graph_init(lv_obj_t *screen, const struct picocalc_theme *theme,
+                         lv_style_t *system_font, lv_style_t *content_font)
 {
     graph.theme = theme;
     graph.dialog = create_panel(screen, theme->layout.graph_input_height);
     lv_obj_t *heading = create_label(graph.dialog, "Graph equation");
-    lv_obj_set_style_text_font(heading, &chicago_kare_18, 0);
+    lv_obj_add_style(heading, system_font, LV_PART_MAIN);
     graph.input = lv_textarea_create(graph.dialog);
+    lv_obj_add_style(graph.input, content_font, LV_PART_MAIN);
     lv_obj_set_size(graph.input, LV_PCT(100), theme->layout.input_height);
     lv_textarea_set_one_line(graph.input, true);
     lv_textarea_set_max_length(graph.input, GRAPH_EXPRESSION_LENGTH);
     lv_textarea_set_placeholder_text(graph.input, "y = x^2");
     graph.message = create_label(graph.dialog, "");
+    lv_obj_add_style(graph.message, system_font, LV_PART_MAIN);
 
     graph.window = create_panel(screen, theme->layout.graph_height);
     graph.equation = create_label(graph.window, "");
+    lv_obj_add_style(graph.equation, content_font, LV_PART_MAIN);
     lv_label_set_long_mode(graph.equation, LV_LABEL_LONG_DOT);
     graph.plot = lv_obj_create(graph.window);
     lv_obj_remove_style_all(graph.plot);
@@ -247,7 +251,9 @@ void picocalc_graph_init(lv_obj_t *screen, const struct picocalc_theme *theme)
     lv_obj_set_scrollable(graph.plot, false);
     lv_obj_add_event_cb(graph.plot, draw_graph, LV_EVENT_DRAW_MAIN, NULL);
     graph.range_label = create_label(graph.window, "");
-    create_label(graph.window, "Arrows Pan   +/- Zoom   Esc Exit");
+    lv_obj_add_style(graph.range_label, system_font, LV_PART_MAIN);
+    lv_obj_t *hint = create_label(graph.window, "Arrows Pan   +/- Zoom   Esc Exit");
+    lv_obj_add_style(hint, system_font, LV_PART_MAIN);
 }
 
 void picocalc_graph_open(const struct picocalc_theme_colors *colors)
