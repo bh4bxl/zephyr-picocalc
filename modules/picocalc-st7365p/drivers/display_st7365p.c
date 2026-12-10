@@ -13,6 +13,7 @@
 #include <zephyr/drivers/mipi_dbi.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/version.h>
 
 #define ST7365P_FRMCTR1 0xB1
 #define ST7365P_DICCTRL 0xB4
@@ -32,6 +33,14 @@
 #define ST7365P_RESET_PULSE_MS 10
 #define ST7365P_RESET_RECOVERY_MS 150
 #define ST7365P_SLEEP_OUT_MS 120
+
+#if ZEPHYR_VERSION_CODE >= ZEPHYR_VERSION(4, 5, 99)
+typedef pixel_format_t st7365p_pixel_format_t;
+static const pixel_format_t rgb565_formats[] = {PIXEL_FORMAT_RGB_565, 0};
+static const pixel_format_t rgb888_formats[] = {PIXEL_FORMAT_RGB_888, 0};
+#else
+typedef enum display_pixel_format st7365p_pixel_format_t;
+#endif
 
 struct st7365p_config {
     const struct device *bus;
@@ -97,7 +106,7 @@ static int set_window(const struct st7365p_config *config, uint16_t x, uint16_t 
     return ret;
 }
 
-static enum display_pixel_format input_format(const struct st7365p_config *config)
+static st7365p_pixel_format_t input_format(const struct st7365p_config *config)
 {
     return config->color_mode == ST7365P_COLOR_MODE_RGB565 ? PIXEL_FORMAT_RGB_565
                                                           : PIXEL_FORMAT_RGB_888;
@@ -183,17 +192,23 @@ static int st7365p_write(const struct device *dev, uint16_t x, uint16_t y,
 static void st7365p_get_capabilities(const struct device *dev, struct display_capabilities *caps)
 {
     const struct st7365p_config *config = dev->config;
+    const st7365p_pixel_format_t format = input_format(config);
 
     *caps = (struct display_capabilities) {
         .x_resolution = config->width,
         .y_resolution = config->height,
-        .supported_pixel_formats = input_format(config),
-        .current_pixel_format = input_format(config),
+#if ZEPHYR_VERSION_CODE >= ZEPHYR_VERSION(4, 5, 99)
+        .supported_pixel_formats = format == PIXEL_FORMAT_RGB_565 ? rgb565_formats
+                                                                 : rgb888_formats,
+#else
+        .supported_pixel_formats = format,
+#endif
+        .current_pixel_format = format,
         .current_orientation = DISPLAY_ORIENTATION_NORMAL,
     };
 }
 
-static int st7365p_set_pixel_format(const struct device *dev, enum display_pixel_format format)
+static int st7365p_set_pixel_format(const struct device *dev, st7365p_pixel_format_t format)
 {
     return format == input_format(dev->config) ? 0 : -ENOTSUP;
 }

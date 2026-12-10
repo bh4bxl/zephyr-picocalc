@@ -19,6 +19,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/util.h>
+#include <zephyr/version.h>
 
 #include <picocalc_snd.h>
 
@@ -669,8 +670,7 @@ static void activate_menu_item(void)
 
     bool show_reference = selected_menu == MENU_HELP && selected_item != HELP_ABOUT;
 
-    lv_obj_set_height(detail, show_reference ? active_theme->layout.help_dialog_height
-                                            : active_theme->layout.dialog_height);
+    lv_obj_set_height(detail, active_theme->layout.help_dialog_height);
     lv_obj_set_scrollable(detail, show_reference);
     if (show_reference) {
         bool dc_help = selected_item == HELP_DC;
@@ -679,7 +679,12 @@ static void activate_menu_item(void)
         lv_label_set_text_static(detail_body, dc_help ? dc_help_text : bc_help_text);
     } else {
         lv_label_set_text(detail_title, "PicoCalc CAS");
-        lv_label_set_text(detail_body, "Calculator worksheet for PicoCalc.\nPress Esc to return.");
+        lv_label_set_text_fmt(detail_body,
+                              "Calculator worksheet for PicoCalc.\n"
+                              "Zephyr " KERNEL_VERSION_STRING "\n"
+                              "LVGL %d.%d.%d\n"
+                              "Press Esc to return.",
+                              LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
     }
     lv_obj_set_hidden(detail, false);
     lv_obj_update_layout(detail);
