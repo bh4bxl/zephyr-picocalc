@@ -7,8 +7,14 @@
 	partitions {
 		storage_partition: partition@380000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x380000 0x80000>;
+			reg = <0x380000 0x8000>;
 			label = "storage";
+		};
+
+		littlefs_partition: partition@388000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x388000 0x78000>;
+			label = "littlefs";
 		};
 	};
 };

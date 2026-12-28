@@ -7,3 +7,21 @@
 &vreg {
     status = "disabled";
 };
+
+/ {
+    fstab {
+        compatible = "zephyr,fstab";
+
+        internal_flash: littlefs {
+            compatible = "zephyr,fstab,littlefs";
+            partition = <&littlefs_partition>;
+            mount-point = "/lfs";
+            automount;
+            read-size = <16>;
+            prog-size = <256>;
+            cache-size = <256>;
+            lookahead-size = <32>;
+            block-cycles = <512>;
+        };
+    };
+};

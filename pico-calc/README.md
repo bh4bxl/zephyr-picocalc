@@ -1,6 +1,6 @@
 # PicoCalc CAS
 
-PicoCalc CAS is a Zephyr calculator for the ClockworkPi PicoCalc with a Raspberry Pi Pico 2 W. It provides separate BC and DC worksheets, function plots, and an SD card browser for running calculator scripts.
+PicoCalc CAS is a Zephyr calculator for the ClockworkPi PicoCalc with a Raspberry Pi Pico 2 W. It provides separate BC and DC worksheets, function plots, and a browser for running calculator scripts from SD card or internal flash.
 
 The app uses LVGL for the display and loads the board's ST7365P display, keyboard, audio, and PSRAM driver modules from [`../modules/`](../modules/). The keyboard controller uses I2C1 at address `0x1f` on GP6 (SDA) and GP7 (SCL).
 
@@ -35,7 +35,9 @@ Enter `1/0` in BC to check the error sound. The embedded `assets/error.wav` shou
 
 Press Esc to open the menu bar. Use Left and Right to switch between File, Setting, and Help, Up and Down to select an item, and Enter to confirm. Select File > DC to open the reverse Polish calculator. Enter `2 3 + p` to add two numbers and print `5`. DC keeps its stack and registers between submissions. Enter `q` to reset the DC session.
 
-Each worksheet keeps its own draft and the last 16 history entries. Use Left and Right to move the cursor, Backspace to delete the previous character, and Up and Down to scroll history. Open Setting > Theme to choose Light or Dark. Open Setting > Font to select the System and Content fonts independently. Use Up/Down to select a row, Left/Right to change its font, Enter to save, and Esc to cancel. PicoCalc starts with the Light theme and Zephyr’s default font unless saved preferences exist. The last 512 KiB of onboard flash (offset `0x380000`) is reserved for settings. A full flash erase clears the saved preferences. The title bar shows the battery percentage and charging status. Help > BC and Help > DC show the built-in references.
+Each worksheet keeps its own draft and the last 16 history entries. Use Left and Right to move the cursor, Backspace to delete the previous character, and Up and Down to scroll history. Open Setting > Theme to choose Light or Dark. Open Setting > Font to select the System and Content fonts independently. Use Up/Down to select a row, Left/Right to change its font, Enter to save, and Esc to cancel. PicoCalc starts with the Light theme and Zephyr’s default font unless saved preferences exist. The title bar shows the battery percentage and charging status. Help > BC and Help > DC show the built-in references.
+
+The last 512 KiB of onboard flash contains 32 KiB of NVS settings at offset `0x380000` and a 480 KiB LittleFS partition at offset `0x388000`. Zephyr mounts it at `/lfs` on boot and formats the partition if mounting fails. A full flash erase clears both partitions.
 
 BC and DC share a 96 KiB SRAM arena. BC can use all 96 KiB and DC uses 64 KiB. Switching away from a live worksheet saves its interpreter heap to PSRAM, so the switch requires working PSRAM. History also uses PSRAM when available. If a history write fails, the worksheet keeps new entries in internal RAM. Worksheet state lasts for the current firmware session.
 
@@ -47,9 +49,11 @@ Choose File > Graph, type an expression in `x` such as `x^2-4`, `y = sin(x)`, or
 
 Use BC operators and math functions such as `s(x)`, `c(x)`, `l(x)`, and `e(x)`, or the graph aliases `sin(x)`, `cos(x)`, `log(x)`, `exp(x)`, and `atan(x)`. Angles are in radians and `log` is the natural logarithm. The plot skips undefined samples and uses a separate BC session, so plotting preserves your worksheet variables and functions.
 
-## Browse the SD card
+## Open a script
 
-Insert a FAT-formatted SD card and choose File > Open. The dialog opens just below the menu bar, shows five entries per page, and lists folders and `.bc` or `.dc` scripts. Use Up and Down to move, Enter to open a folder or run a script, and Left to go to the parent folder. Esc closes the browser and unmounts the card. Reopening File > Open restores the last folder, page, and selection until the PicoCalc restarts.
+Choose File > Open, then select **SD card** or **Internal flash**. The browser shows five entries per page and lists folders and `.bc` or `.dc` scripts. Use Up and Down to move and Enter to open a location or folder or run a script. Left goes to the parent folder or returns to the location list from the volume root. Esc closes the browser. Leaving the SD card unmounts it. Each location remembers its last folder, page, and selection until the PicoCalc restarts.
+
+On the SD card, press **F2** to copy the selected script to the root of internal flash. An existing file with the same name is preserved. In internal flash, press **Del** on a script, then **Enter** to delete it or **Esc** to cancel.
 
 The browser mounts FAT volumes read-only and supports VFAT long filenames. Scripts up to 16 KiB run in the matching worksheet's current session. The history shows the filename followed by any output or interpreter error.
 
