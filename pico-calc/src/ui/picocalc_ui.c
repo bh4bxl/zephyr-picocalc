@@ -25,6 +25,7 @@
 
 #include "bc/bc_worksheet.h"
 #include "storage/sd_card.h"
+#include "storage/script_files.h"
 #include "storage/psram_benchmark.h"
 #include "storage/worksheet_history.h"
 
@@ -34,8 +35,8 @@ LOG_MODULE_DECLARE(picocalc_lvgl, LOG_LEVEL_INF);
 #define FONTS_SETTINGS_KEY "picocalc/fonts"
 #define MAX_EXPRESSION_LENGTH 128
 #define HISTORY_VIEW_ENTRIES 4
-#define SD_BROWSER_PAGE_SIZE 5
-#define SD_BROWSER_PATH_CAPACITY 512
+#define BROWSER_PAGE_SIZE 5
+#define BROWSER_PATH_CAPACITY 512
 static const uint8_t error_wav[] = {
 #include <picocalc_error_wav.inc>
 };
@@ -198,21 +199,37 @@ static unsigned int selected_item;
 static bool menu_open;
 static const struct picocalc_theme_colors *active_colors;
 
+struct browser_location {
+    const char *name;
+    size_t root_length;
+    char path[BROWSER_PATH_CAPACITY];
+    size_t offset;
+    unsigned int selected;
+};
+
+enum { BROWSER_SD_CARD, BROWSER_INTERNAL_FLASH };
+
+static struct browser_location browser_locations[] = {
+    [BROWSER_SD_CARD] = {"SD card", sizeof(PICOCALC_SD_ROOT) - 1, PICOCALC_SD_ROOT "/"},
+    [BROWSER_INTERNAL_FLASH] = {
+        "Internal flash", sizeof(INTERNAL_FLASH_ROOT) - 1, INTERNAL_FLASH_ROOT "/"
+    },
+};
+
 static struct {
     lv_obj_t *panel;
     lv_obj_t *path_label;
-    lv_obj_t *rows[SD_BROWSER_PAGE_SIZE];
+    lv_obj_t *rows[BROWSER_PAGE_SIZE];
     lv_obj_t *footer;
-    char path[SD_BROWSER_PATH_CAPACITY];
-    struct fs_dirent entries[SD_BROWSER_PAGE_SIZE];
+    struct browser_location *location;
+    struct fs_dirent entries[BROWSER_PAGE_SIZE];
     size_t offset;
     unsigned int count;
     unsigned int selected;
     bool more;
     bool mounted;
-} browser = {
-    .path = PICOCALC_SD_ROOT "/",
-};
+    bool confirm_delete;
+} browser;
 
 static void browser_run_script(const char *path, const char *name);
 
@@ -247,26 +264,55 @@ static lv_obj_t *add_label(lv_obj_t *parent, const char *text, enum palette_styl
 
 static void browser_update_selection(void)
 {
-    bool selected_file = browser.count > 0 &&
+    bool selected_file = browser.location && browser.count > 0 &&
                          browser.entries[browser.selected].type == FS_DIR_ENTRY_FILE;
 
-    lv_label_set_text(browser.footer, selected_file ? "Enter: Run  Left: Parent  Esc: Close"
-                                                    : "Enter: Open  Left: Parent  Esc: Close");
+    const char *hint = "Enter: Open  Esc: Close";
+
+    if (selected_file) {
+        hint = browser.location == &browser_locations[BROWSER_SD_CARD]
+                   ? "Enter: Run  F2: Copy to flash"
+                   : "Enter: Run  Del: Delete";
+    } else if (browser.location) {
+        hint = "Enter: Open  Left: Back  Esc: Close";
+    }
+    lv_label_set_text(browser.footer, hint);
     for (unsigned int i = 0; i < ARRAY_SIZE(browser.rows); i++) {
         lv_obj_set_style_bg_opa(browser.rows[i],
                                i == browser.selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     }
 }
 
+static bool browser_retry_sd(int error)
+{
+    if (browser.location != &browser_locations[BROWSER_SD_CARD] ||
+        (error != -ENOENT && error != -EIO && error != -ENOTDIR)) {
+        return false;
+    }
+
+    /* Discard the cached FAT window before retrying the same absolute path. */
+    if (picocalc_sd_unmount() < 0) {
+        return false;
+    }
+    browser.mounted = picocalc_sd_mount() == 0;
+    return browser.mounted;
+}
+
 static int browser_load_page(size_t offset, unsigned int selected)
 {
-    int ret = picocalc_sd_read_page(browser.path, offset, browser.entries,
-                                  ARRAY_SIZE(browser.entries), &browser.more);
+    struct browser_location *location = browser.location;
+    int ret = picocalc_script_read_page(location->path, offset, browser.entries,
+                                       ARRAY_SIZE(browser.entries), &browser.more);
 
+    if (browser_retry_sd(ret)) {
+        ret = picocalc_script_read_page(location->path, offset, browser.entries,
+                                        ARRAY_SIZE(browser.entries), &browser.more);
+    }
     browser.offset = offset;
     browser.count = ret > 0 ? ret : 0;
     browser.selected = browser.count > 0 ? MIN(selected, browser.count - 1) : 0;
-    lv_label_set_text(browser.path_label, browser.path + sizeof(PICOCALC_SD_ROOT) - 1);
+    lv_label_set_text_fmt(browser.path_label, "%s  %s", location->name,
+                          location->path + location->root_length);
 
     for (unsigned int i = 0; i < ARRAY_SIZE(browser.rows); i++) {
         lv_obj_set_hidden(browser.rows[i], i >= browser.count);
@@ -282,90 +328,227 @@ static int browser_load_page(size_t offset, unsigned int selected)
     if (ret < 0) {
         lv_label_set_text_fmt(browser.footer, "Could not read folder (%d)", ret);
     } else if (browser.count == 0) {
-        lv_label_set_text(browser.footer, "No BC or DC scripts or folders");
+        lv_label_set_text(browser.footer, "No scripts or folders. Left: Back");
     }
     return ret;
 }
 
+static void browser_leave_location(void)
+{
+    if (browser.mounted) {
+        browser.location->offset = browser.offset;
+        browser.location->selected = browser.selected;
+        if (browser.location == &browser_locations[BROWSER_SD_CARD]) {
+            int ret = picocalc_sd_unmount();
+
+            if (ret < 0) {
+                LOG_WRN("Could not unmount SD card: %d", ret);
+            }
+        }
+    }
+    browser.location = NULL;
+    browser.mounted = false;
+}
+
+static void browser_show_locations(unsigned int selected)
+{
+    browser.selected = selected;
+    browser.count = ARRAY_SIZE(browser_locations);
+    lv_label_set_text(browser.path_label, "Choose a location");
+    for (unsigned int i = 0; i < ARRAY_SIZE(browser.rows); i++) {
+        lv_obj_set_hidden(browser.rows[i], i >= browser.count);
+        if (i < browser.count) {
+            lv_label_set_text(browser.rows[i], browser_locations[i].name);
+        }
+    }
+    browser_update_selection();
+}
+
 static void browser_open(void)
 {
-    int ret = picocalc_sd_mount();
-
+    browser_show_locations(BROWSER_SD_CARD);
     lv_obj_set_hidden(browser.panel, false);
+}
+
+static void browser_enter_location(unsigned int index)
+{
+    struct browser_location *location = &browser_locations[index];
+    int ret = index == BROWSER_SD_CARD ? picocalc_sd_mount() : 0;
+
+    browser.location = location;
     browser.mounted = ret == 0;
     if (browser.mounted) {
-        ret = browser_load_page(browser.offset, browser.selected);
-        if (ret == -ENOENT || ret == -ENOTDIR) {
-            strcpy(browser.path, PICOCALC_SD_ROOT "/");
+        ret = browser_load_page(location->offset, location->selected);
+        if (browser.mounted && (ret == -ENOENT || ret == -ENOTDIR) &&
+            location->path[location->root_length + 1]) {
+            location->path[location->root_length + 1] = '\0';
             browser_load_page(0, 0);
         } else if (ret == 0 && browser.offset > 0) {
             browser_load_page(0, 0);
         }
+        return;
+    }
+
+    lv_label_set_text(browser.path_label, location->name);
+    for (unsigned int i = 0; i < ARRAY_SIZE(browser.rows); i++) {
+        lv_obj_set_hidden(browser.rows[i], true);
+    }
+    if (ret == -ENOMEDIUM) {
+        lv_label_set_text(browser.footer, "Insert SD card. Left: Back");
     } else {
-        lv_label_set_text(browser.path_label, "SD card");
-        for (unsigned int i = 0; i < ARRAY_SIZE(browser.rows); i++) {
-            lv_obj_set_hidden(browser.rows[i], true);
-        }
-        if (ret == -ENOMEDIUM) {
-            lv_label_set_text(browser.footer, "Insert an SD card and reopen");
-        } else {
-            lv_label_set_text_fmt(browser.footer, "Could not mount FAT volume (%d)", ret);
-        }
+        lv_label_set_text_fmt(browser.footer, "SD mount failed (%d). Left: Back", ret);
     }
 }
 
 static void browser_close(void)
 {
-    int ret = picocalc_sd_unmount();
+    browser_leave_location();
+    lv_obj_set_hidden(browser.panel, true);
+}
+
+static void browser_copy_file(const char *path)
+{
+    size_t capacity;
+    char *buffer = bc_worksheet_script_buffer(&capacity);
+    int bytes = picocalc_script_read_bytes(path, buffer, capacity);
+
+    if (browser_retry_sd(bytes)) {
+        bytes = picocalc_script_read_bytes(path, buffer, capacity);
+    }
+    int ret = bytes;
+    if (bytes >= 0) {
+        /* Release the SD bus before flash programming takes XIP offline. */
+        ret = picocalc_sd_unmount();
+        if (ret == 0) {
+            ret = picocalc_script_save_to_flash(path, buffer, bytes);
+            browser.location->offset = browser.offset;
+            browser.location->selected = browser.selected;
+            browser_enter_location(BROWSER_SD_CARD);
+            if (!browser.mounted) {
+                lv_label_set_text(browser.footer, ret == 0 ? "Copied. SD offline. Left: Back"
+                                                           : "Copy failed. SD offline. Left: Back");
+                return;
+            }
+        }
+    }
+
+    if (ret == 0) {
+        lv_label_set_text(browser.footer, "Copied to internal flash");
+    } else if (ret == -EFBIG) {
+        lv_label_set_text(browser.footer, "Script exceeds 16 KiB");
+    } else if (ret == -EILSEQ) {
+        lv_label_set_text(browser.footer, "Script contains NUL bytes");
+    } else if (ret == -EEXIST) {
+        lv_label_set_text(browser.footer, "File already exists in flash");
+    } else if (ret == -ENOSPC) {
+        lv_label_set_text(browser.footer, "Internal flash is full");
+    } else {
+        lv_label_set_text_fmt(browser.footer, "Copy failed (%d)", ret);
+    }
+}
+
+static void browser_delete_file(const char *path)
+{
+    int ret = fs_unlink(path);
 
     if (ret < 0) {
-        LOG_WRN("Could not unmount SD card: %d", ret);
+        lv_label_set_text_fmt(browser.footer, "Delete failed (%d)", ret);
+        return;
     }
-    lv_obj_set_hidden(browser.panel, true);
+    if (browser_load_page(browser.offset, browser.selected) == 0 && browser.offset > 0) {
+        browser_load_page(browser.offset - BROWSER_PAGE_SIZE, BROWSER_PAGE_SIZE - 1);
+    }
 }
 
 static void browser_handle_key(uint8_t key)
 {
-    if (key == KEY_ESCAPE) {
+    bool enter = key == '\r' || key == '\n';
+    bool deleting = browser.confirm_delete;
+
+    if (deleting) {
+        if (!enter) {
+            if (key == KEY_ESCAPE) {
+                browser.confirm_delete = false;
+                browser_update_selection();
+            }
+            return;
+        }
+        browser.confirm_delete = false;
+    } else if (key == KEY_ESCAPE) {
         browser_close();
+        return;
+    }
+
+    bool open = enter || key == KEY_RIGHT;
+    struct browser_location *location = browser.location;
+
+    if (!location) {
+        if (key == KEY_UP && browser.selected > 0) {
+            browser.selected--;
+            browser_update_selection();
+        } else if (key == KEY_DOWN && browser.selected + 1 < browser.count) {
+            browser.selected++;
+            browser_update_selection();
+        } else if (open) {
+            browser_enter_location(browser.selected);
+        }
+        return;
+    }
+
+    if (key == KEY_LEFT || key == '\b') {
+        if (!browser.mounted || location->path[location->root_length + 1] == '\0') {
+            unsigned int selected = location - browser_locations;
+
+            browser_leave_location();
+            browser_show_locations(selected);
+        } else {
+            char *slash = strrchr(location->path, '/');
+
+            slash[slash == location->path + location->root_length ? 1 : 0] = '\0';
+            browser_load_page(0, 0);
+        }
     } else if (!browser.mounted) {
         return;
     } else if (key == KEY_UP && browser.selected > 0) {
         browser.selected--;
         browser_update_selection();
     } else if (key == KEY_UP && browser.offset > 0) {
-        browser_load_page(browser.offset - SD_BROWSER_PAGE_SIZE, SD_BROWSER_PAGE_SIZE - 1);
+        browser_load_page(browser.offset - BROWSER_PAGE_SIZE, BROWSER_PAGE_SIZE - 1);
     } else if (key == KEY_DOWN && browser.selected + 1 < browser.count) {
         browser.selected++;
         browser_update_selection();
     } else if (key == KEY_DOWN && browser.more) {
-        browser_load_page(browser.offset + SD_BROWSER_PAGE_SIZE, 0);
-    } else if (key == KEY_LEFT || key == '\b') {
-        char *slash = strrchr(browser.path, '/');
-
-        if (slash > browser.path + sizeof(PICOCALC_SD_ROOT) - 1) {
-            *slash = '\0';
-            browser_load_page(0, 0);
-        } else if (slash[1] != '\0') {
-            slash[1] = '\0';
-            browser_load_page(0, 0);
-        }
-    } else if ((key == '\r' || key == '\n' || key == KEY_RIGHT) && browser.count > 0) {
+        browser_load_page(browser.offset + BROWSER_PAGE_SIZE, 0);
+    } else if ((open || key == KEY_F2 || key == KEY_DELETE) && browser.count > 0) {
         const struct fs_dirent *entry = &browser.entries[browser.selected];
-        if (key == KEY_RIGHT && entry->type == FS_DIR_ENTRY_FILE) {
+        bool file = entry->type == FS_DIR_ENTRY_FILE;
+        bool internal = location == &browser_locations[BROWSER_INTERNAL_FLASH];
+
+        if (key == KEY_DELETE) {
+            if (file && internal) {
+                browser.confirm_delete = true;
+                lv_label_set_text(browser.footer, "Delete? Enter: Yes  Esc: No");
+            }
+            return;
+        }
+        if ((key == KEY_F2 && (!file || internal)) || (key == KEY_RIGHT && file)) {
             return;
         }
 
-        char path[SD_BROWSER_PATH_CAPACITY];
-        const char *separator = browser.path[strlen(browser.path) - 1] == '/' ? "" : "/";
-        int length = snprintf(path, sizeof(path), "%s%s%s", browser.path, separator, entry->name);
+        char path[BROWSER_PATH_CAPACITY];
+        const char *separator = location->path[strlen(location->path) - 1] == '/' ? "" : "/";
+        int length = snprintf(path, sizeof(path), "%s%s%s", location->path, separator, entry->name);
 
         if (length < 0 || (size_t)length >= sizeof(path)) {
             lv_label_set_text(browser.footer, "Path is too long");
             return;
         }
-        if (entry->type == FS_DIR_ENTRY_DIR) {
-            strcpy(browser.path, path);
+        if (deleting) {
+            browser_delete_file(path);
+        } else if (key == KEY_F2) {
+            browser_copy_file(path);
+        } else if (entry->type == FS_DIR_ENTRY_DIR) {
+            strcpy(location->path, path);
             browser_load_page(0, 0);
         } else {
             browser_run_script(path, entry->name);
@@ -387,7 +570,7 @@ static void create_browser(lv_obj_t *screen)
     lv_obj_set_style_pad_row(browser.panel, active_theme->layout.browser_section_gap, 0);
     lv_obj_set_scrollable(browser.panel, false);
 
-    add_label(browser.panel, "Open SD Card", STYLE_RESULT);
+    add_label(browser.panel, "Open Script", STYLE_RESULT);
     browser.path_label = add_label(browser.panel, "", STYLE_TEXT);
     lv_obj_set_width(browser.path_label, LV_PCT(100));
     lv_label_set_long_mode(browser.path_label, LV_LABEL_LONG_MODE_DOTS);
@@ -930,13 +1113,30 @@ static void browser_run_script(const char *path, const char *name)
 {
     size_t capacity;
     char *script = bc_worksheet_script_buffer(&capacity);
-    enum bc_worksheet_mode mode = picocalc_sd_script_type(name) == PICOCALC_SD_DC_SCRIPT
+    enum bc_worksheet_mode mode = picocalc_script_type(name) == PICOCALC_DC_SCRIPT
                                   ? BC_WORKSHEET_DC : BC_WORKSHEET_BC;
-    int ret = picocalc_sd_read_script(path, script, capacity);
+    int ret = picocalc_script_read_script(path, script, capacity);
 
+    if (browser_retry_sd(ret)) {
+        ret = picocalc_script_read_script(path, script, capacity);
+    }
+    if (ret == -ENOENT && browser.mounted &&
+        browser.location == &browser_locations[BROWSER_SD_CARD]) {
+        int count = browser_load_page(browser.offset, browser.selected);
+
+        if (count == 0 && browser.offset > 0) {
+            count = browser_load_page(0, 0);
+        }
+        if (count > 0) {
+            lv_label_set_text(browser.footer, "File missing. List refreshed");
+        }
+        return;
+    }
     if (ret < 0) {
         if (ret == -EFBIG) {
             lv_label_set_text(browser.footer, "Script exceeds 16 KiB");
+        } else if (ret == -EILSEQ) {
+            lv_label_set_text(browser.footer, "Script contains NUL bytes");
         } else {
             lv_label_set_text_fmt(browser.footer, "Could not load script (%d)", ret);
         }

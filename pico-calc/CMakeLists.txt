@@ -16,6 +16,7 @@ project(hello_world)
 target_sources(app PRIVATE
     src/main.c
     src/storage/sd_card.c
+    src/storage/script_files.c
     src/storage/psram_benchmark.c
     src/storage/worksheet_history.c
     src/ui/fonts/chicago_kare_18.c
@@ -26,6 +27,10 @@ target_sources(app PRIVATE
 if(CONFIG_SOC_SERIES_RP2350 AND CONFIG_FLASH_RPI_PICO)
     target_sources(app PRIVATE src/storage/rp2350_flash.c)
     zephyr_ld_options(-Wl,--wrap=flash_write_partial)
+    # Keep the SPI0 DMA fill buffer independent of the flash XIP cache.
+    zephyr_code_relocate(FILES ${ZEPHYR_BASE}/drivers/sdhc/sdhc_spi.c
+                         LOCATION RAM_RODATA FILTER ".*sdhc_ones$")
+    zephyr_ld_options(-Wl,--wrap=disk_read)
 endif()
 
 target_include_directories(app PRIVATE src)
